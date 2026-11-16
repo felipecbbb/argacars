@@ -43,8 +43,8 @@ open http://localhost:4173
 
 ## Datos
 
-- **Titular:** Alejandro García Alba (NIF 71740603-S)
-- **Domicilio:** Camino de los Nogales 44, 33249 Siero, Asturias
+- **Titular:** Rodrigo García Alba (NIF 71740602Z)
+- **Domicilio:** Camino de los Nogales 44, Urb. La Fresneda, 33429 Siero, Asturias
 - **Teléfono:** +34 638 196 150
 - **Email:** info@argapremiumcars.es
 - **Instagram:** [@argapremiumcars](https://www.instagram.com/argapremiumcars)
