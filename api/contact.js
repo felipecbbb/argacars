@@ -50,6 +50,24 @@ async function guardarEnPanel(lead) {
   }
 }
 
+async function avisarPanel() {
+  const secreto = process.env.PANEL_AVISOS_SECRET;
+  if (!secreto) return;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    await fetch(`${process.env.PANEL_URL || 'https://panel-arga.vercel.app'}/api/avisos`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${secreto}` },
+      signal: ctrl.signal,
+    });
+  } catch (err) {
+    console.error('[contact] Aviso al panel:', err.name === 'AbortError' ? 'no respondió en 5 s' : err.message);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 const corto = (v, max = 500) => {
   const t = (v == null ? '' : String(v)).trim().slice(0, max);
   return t || null;
@@ -228,6 +246,9 @@ async function handler(req, res) {
       referrer: corto(origen.referrer || req.headers.referer, 300),
     });
     if (!panel.ok) console.error('[contact] No se guardó en el panel de leads:', panel.error);
+    // Aviso inmediato a quien lo tenga activado en el panel. Si falla, el cron
+    // del panel (cada 15 min) lo manda igual; nunca bloquea al cliente.
+    if (panel.ok) await avisarPanel();
 
     // 2) Correo a ARGA (como siempre). Si el panel falló, el correo lo avisa.
     const resend = new Resend(process.env.RESEND_API_KEY);
