@@ -18,13 +18,50 @@ function toWhatsApp(raw) {
   return d;
 }
 
+// === Panel de leads (panel/ en este repo) ===
+// Además del correo, cada solicitud se guarda en la tabla panel_leads del
+// Supabase del campus. Si el guardado falla, el correo sale igual (con un aviso)
+// y se registra el error: el lead nunca se pierde.
+// Variables: PANEL_SUPABASE_URL y PANEL_SUPABASE_SERVICE_KEY (clave de servicio).
+async function guardarEnPanel(lead) {
+  const url = process.env.PANEL_SUPABASE_URL;
+  const key = process.env.PANEL_SUPABASE_SERVICE_KEY;
+  if (!url || !key) return { ok: false, error: 'Panel sin configurar (faltan PANEL_SUPABASE_URL / PANEL_SUPABASE_SERVICE_KEY)' };
+  const ctrl = new AbortController();
+  const tiempo = setTimeout(() => ctrl.abort(), 4000);
+  try {
+    const res = await fetch(`${url.replace(/\/$/, '')}/rest/v1/panel_leads`, {
+      method: 'POST',
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify(lead),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return { ok: false, error: `Supabase ${res.status}: ${(await res.text()).slice(0, 300)}` };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.name === 'AbortError' ? 'Supabase no respondió en 4 s' : (err.message || String(err)) };
+  } finally {
+    clearTimeout(tiempo);
+  }
+}
+
+const corto = (v, max = 500) => {
+  const t = (v == null ? '' : String(v)).trim().slice(0, max);
+  return t || null;
+};
+
 function esc(s) {
   return String(s || '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
 
-function buildHtml({ name, email, phone, modelo, anio, km, combustible, equipamiento, presupuesto, enlaces }) {
+function buildHtml({ name, email, phone, modelo, anio, km, combustible, equipamiento, presupuesto, enlaces, avisoPanel }) {
   const wa = toWhatsApp(phone);
   const firstName = (name || '').trim().split(/\s+/)[0] || '';
   // Resumen de la solicitud del cliente a partir de los campos rellenados
@@ -65,6 +102,15 @@ function buildHtml({ name, email, phone, modelo, anio, km, combustible, equipami
             <div style="color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-.01em;margin-top:6px;">${esc(name) || 'Nuevo contacto'} quiere importar un coche</div>
           </td>
         </tr>
+
+        ${avisoPanel ? `
+        <tr>
+          <td style="padding:16px 32px 0;">
+            <div style="background:#fff4e5;border:1px solid #f0c27b;border-radius:12px;padding:12px 14px;font-size:13px;color:#7a4b00;">
+              ⚠️ Esta solicitud <b>no se ha podido guardar en el panel de leads</b>. Añádela a mano desde el panel con estos datos.
+            </div>
+          </td>
+        </tr>` : ''}
 
         <!-- Datos -->
         <tr>
@@ -157,16 +203,49 @@ async function handler(req, res) {
       return;
     }
 
+    // 1) Panel de leads. Nunca bloquea el correo.
+    const origen = (body.origen && typeof body.origen === 'object') ? body.origen : {};
+    const panel = await guardarEnPanel({
+      fuente: 'web',
+      nombre: corto(name, 200),
+      telefono: corto(phone, 40),
+      email: corto(email.toLowerCase(), 200),
+      coche: corto(modelo),
+      presupuesto_texto: corto(presupuesto, 100),
+      detalles: Object.fromEntries(
+        Object.entries({ anio, km, combustible, equipamiento, enlaces })
+          .map(([k, v]) => [k, corto(v, 2000)])
+          .filter(([, v]) => v)
+      ),
+      utm_source: corto(origen.utm_source, 200),
+      utm_medium: corto(origen.utm_medium, 200),
+      utm_campaign: corto(origen.utm_campaign, 200),
+      utm_content: corto(origen.utm_content, 200),
+      utm_term: corto(origen.utm_term, 200),
+      gclid: corto(origen.gclid, 300),
+      fbclid: corto(origen.fbclid, 300),
+      pagina: corto(origen.pagina, 300),
+      referrer: corto(origen.referrer || req.headers.referer, 300),
+    });
+    if (!panel.ok) console.error('[contact] No se guardó en el panel de leads:', panel.error);
+
+    // 2) Correo a ARGA (como siempre). Si el panel falló, el correo lo avisa.
     const resend = new Resend(process.env.RESEND_API_KEY);
     const { error } = await resend.emails.send({
       from: FROM_EMAIL,
       to: TO_EMAIL,
       replyTo: email,
-      subject: `Nueva solicitud — ${name}${modelo ? ' · ' + modelo : ''} (${phone})`,
-      html: buildHtml({ name, email, phone, modelo, anio, km, combustible, equipamiento, presupuesto, enlaces }),
+      subject: `${panel.ok ? '' : '[NO GUARDADO EN PANEL] '}Nueva solicitud — ${name}${modelo ? ' · ' + modelo : ''} (${phone})`,
+      html: buildHtml({ name, email, phone, modelo, anio, km, combustible, equipamiento, presupuesto, enlaces, avisoPanel: !panel.ok }),
     });
 
     if (error) {
+      console.error('[contact] Resend:', error.message || error);
+      // Si está en el panel, el lead no se ha perdido: al usuario se le da por recibido.
+      if (panel.ok) {
+        res.status(200).json({ ok: true });
+        return;
+      }
       res.status(502).json({ ok: false, error: error.message || 'Error al enviar' });
       return;
     }
@@ -180,3 +259,4 @@ async function handler(req, res) {
 module.exports = handler;
 module.exports.buildHtml = buildHtml;
 module.exports.toWhatsApp = toWhatsApp;
+module.exports.guardarEnPanel = guardarEnPanel;

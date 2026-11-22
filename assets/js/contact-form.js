@@ -1,4 +1,27 @@
 // Maneja el envío de los formularios de contacto al endpoint /api/contact
+
+// Origen del visitante (UTM, gclid, fbclid y página de entrada) para el panel de
+// leads: se guarda en la pestaña al llegar y viaja con el formulario aunque se
+// envíe desde otra página. Solo sessionStorage, sin cookies.
+var ARGA_ORIGEN_CLAVE = 'arga_origen';
+(function guardarOrigen() {
+  try {
+    var p = new URLSearchParams(location.search);
+    var claves = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid'];
+    var o = {};
+    var hay = false;
+    claves.forEach(function (k) { var v = p.get(k); if (v) { o[k] = v.slice(0, 300); hay = true; } });
+    if (hay || !sessionStorage.getItem(ARGA_ORIGEN_CLAVE)) {
+      o.pagina = location.pathname;
+      o.referrer = document.referrer ? document.referrer.slice(0, 300) : '';
+      sessionStorage.setItem(ARGA_ORIGEN_CLAVE, JSON.stringify(o));
+    }
+  } catch (e) { /* modo privado o sin storage: sin origen */ }
+})();
+function leerOrigen() {
+  try { return JSON.parse(sessionStorage.getItem(ARGA_ORIGEN_CLAVE) || '{}'); } catch (e) { return {}; }
+}
+
 document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('form.contact-form').forEach(function (form) {
     form.addEventListener('submit', async function (e) {
@@ -20,6 +43,7 @@ document.addEventListener('DOMContentLoaded', function () {
         presupuesto: val('presupuesto'),
         enlaces: val('enlaces'),
         company: val('company'), // honeypot
+        origen: leerOrigen(),
       };
 
       if (btn) { btn.disabled = true; btn.innerHTML = 'Enviando…'; }
