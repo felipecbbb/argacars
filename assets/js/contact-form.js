@@ -22,6 +22,18 @@ function leerOrigen() {
   try { return JSON.parse(sessionStorage.getItem(ARGA_ORIGEN_CLAVE) || '{}'); } catch (e) { return {}; }
 }
 
+// Lee el presupuesto escrito a mano («60.000 €», «60k», «40 mil», «25000») y lo pasa a euros.
+// Si no se entiende, devuelve null y el formulario se envía igual.
+function presupuestoEnEuros(txt) {
+  var t = (txt || '').toLowerCase().replace(/\s/g, '');
+  var m = t.match(/\d[\d.,]*/);
+  if (!m) return null;
+  var n = parseFloat(m[0].replace(/[.,](?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  if (isNaN(n)) return null;
+  if (/^\d[\d.,]*(k|mil)/.test(t.slice(m.index)) || n < 1000) n = n * 1000;
+  return n;
+}
+
 document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('form.contact-form').forEach(function (form) {
     form.addEventListener('submit', async function (e) {
@@ -45,6 +57,23 @@ document.addEventListener('DOMContentLoaded', function () {
         company: val('company'), // honeypot
         origen: leerOrigen(),
       };
+
+      // Mínimo de 25.000 € (Alejandro, 1-dic-2026): por debajo no se envía y se avisa.
+      var minimo = presupuestoEnEuros(data.presupuesto);
+      var aviso = form.querySelector('.aviso-presupuesto');
+      if (minimo !== null && minimo < 25000) {
+        if (!aviso) {
+          aviso = document.createElement('p');
+          aviso.className = 'aviso-presupuesto';
+          aviso.style.cssText = 'color:#c0392b;font-size:14px;margin:8px 0 0;';
+          var campo = form.querySelector('[name="presupuesto"]');
+          (campo.closest('.field-line') || campo.parentNode).appendChild(aviso);
+        }
+        aviso.textContent = 'Trabajamos coches a partir de 25.000 €. Revisa el presupuesto, por favor.';
+        form.querySelector('[name="presupuesto"]').focus();
+        return;
+      }
+      if (aviso) aviso.remove();
 
       if (btn) { btn.disabled = true; btn.innerHTML = 'Enviando…'; }
 
