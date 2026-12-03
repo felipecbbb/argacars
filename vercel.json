@@ -1,0 +1,6 @@
+{
+  "redirects": [
+    { "source": "/importacion", "destination": "/contacto.html", "permanent": false },
+    { "source": "/importacion/:slug*", "destination": "/contacto.html", "permanent": false }
+  ]
+}
