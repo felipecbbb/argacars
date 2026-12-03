@@ -41,7 +41,16 @@ async function guardarEnPanel(lead) {
       body: JSON.stringify(lead),
       signal: ctrl.signal,
     });
-    if (!res.ok) return { ok: false, error: `Supabase ${res.status}: ${(await res.text()).slice(0, 300)}` };
+    if (!res.ok) {
+      const txt = (await res.text()).slice(0, 300);
+      // gbraid/wbraid llegan con la migración 0003 del panel. Si aún no está
+      // aplicada, se guarda el lead sin ellos en vez de perderlo.
+      if (/PGRST204/.test(txt) && ('gbraid' in lead || 'wbraid' in lead)) {
+        const { gbraid, wbraid, ...sinBraid } = lead;
+        return guardarEnPanel(sinBraid);
+      }
+      return { ok: false, error: `Supabase ${res.status}: ${txt}` };
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err.name === 'AbortError' ? 'Supabase no respondió en 4 s' : (err.message || String(err)) };
@@ -241,6 +250,9 @@ async function handler(req, res) {
       utm_content: corto(origen.utm_content, 200),
       utm_term: corto(origen.utm_term, 200),
       gclid: corto(origen.gclid, 300),
+      // Solo si vienen (clics de iOS sin gclid): así no dependen de la migración 0003.
+      ...(origen.gbraid ? { gbraid: corto(origen.gbraid, 300) } : {}),
+      ...(origen.wbraid ? { wbraid: corto(origen.wbraid, 300) } : {}),
       fbclid: corto(origen.fbclid, 300),
       pagina: corto(origen.pagina, 300),
       referrer: corto(origen.referrer || req.headers.referer, 300),

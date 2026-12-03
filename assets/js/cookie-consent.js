@@ -1,11 +1,47 @@
 /**
- * Consentimiento de cookies (RGPD) + carga condicional del Meta Pixel.
- * El Pixel NO se carga hasta que el usuario acepta explícitamente.
+ * Consentimiento de cookies (RGPD) + Meta Pixel + etiqueta de Google (Google Ads).
+ * - Meta Pixel: NO se carga hasta que el usuario acepta explícitamente.
+ * - Google: modo de consentimiento v2 «avanzado». La etiqueta carga siempre, pero
+ *   con todo denegado por defecto: sin aceptar no escribe cookies y solo manda
+ *   pings anónimos. Al aceptar se pasa a 'granted'; al rechazar se queda denegado.
  * La decisión se guarda en localStorage y se respeta en las siguientes visitas.
+ * Este fichero se carga síncrono en el <head> de todas las páginas: el
+ * 'consent default' queda puesto antes de que cargue la etiqueta.
  */
 (function () {
   var PIXEL_ID = '1033012012713811';
+  var GOOGLE_ADS_ID = 'AW-18566900727'; // etiqueta de Google de la cuenta de Google Ads 912-901-9466 (único sitio)
   var STORAGE_KEY = 'arga_cookies_consent'; // valores: 'granted' | 'denied'
+
+  // --- Google: consentimiento por defecto + etiqueta (siempre) ---
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+  gtag('consent', 'default', {
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+    analytics_storage: 'denied',
+    wait_for_update: 500,
+  });
+  gtag('set', 'ads_data_redaction', true);
+  function googleGranted() {
+    gtag('consent', 'update', {
+      ad_storage: 'granted',
+      ad_user_data: 'granted',
+      ad_personalization: 'granted',
+      analytics_storage: 'granted',
+    });
+  }
+  if (getConsent() === 'granted') googleGranted();
+  gtag('js', new Date());
+  gtag('config', GOOGLE_ADS_ID);
+  (function () {
+    var t = document.createElement('script');
+    t.async = true;
+    t.src = 'https://www.googletagmanager.com/gtag/js?id=' + GOOGLE_ADS_ID;
+    var s = document.getElementsByTagName('script')[0];
+    s.parentNode.insertBefore(t, s);
+  })();
 
   // --- Carga del Meta Pixel (solo se llama con consentimiento) ---
   function loadMetaPixel() {
@@ -67,7 +103,7 @@
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'Consentimiento de cookies');
     box.innerHTML =
-      '<p>Usamos cookies propias y de terceros (Meta) para analizar el tráfico y ' +
+      '<p>Usamos cookies propias y de terceros (Meta y Google) para analizar el tráfico y ' +
       'medir nuestras campañas. Puedes aceptarlas o rechazarlas. ' +
       'Más info en nuestra <a href="/cookies.html">política de cookies</a>.</p>' +
       '<div class="arga-cc-actions">' +
@@ -82,7 +118,7 @@
       setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 350);
     }
     box.querySelector('.arga-cc-accept').addEventListener('click', function () {
-      setConsent('granted'); loadMetaPixel(); close();
+      setConsent('granted'); googleGranted(); loadMetaPixel(); close();
     });
     box.querySelector('.arga-cc-reject').addEventListener('click', function () {
       setConsent('denied'); close();
